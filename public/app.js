@@ -1,6 +1,20 @@
 const root = document.querySelector('#app');
 const toast = document.querySelector('#toast');
-const state = { user: null, csrfToken: null, attendance: null, today: '', reportPeriod: 'week', reportOffset: 0, report: null, employees: [], departments: [], loginRole: 'employee' };
+const state = {
+  user: null,
+  csrfToken: null,
+  attendance: null,
+  today: '',
+  reportPeriod: 'week',
+  reportOffset: 0,
+  report: null,
+  employees: [],
+  admins: [],
+  departments: [],
+  loginRole: 'employee',
+  loadingCount: 0,
+  slowLoading: false
+};
 const icons = {
   grid: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>',
   clock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
@@ -14,6 +28,51 @@ const icons = {
   departure: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 21V9m5 5-5-5-5 5M5 3h14"/></svg>',
   check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m5 12 4 4L19 6"/></svg>'
 };
+
+const loadingBar = document.createElement('div');
+loadingBar.className = 'loading-bar';
+loadingBar.setAttribute('aria-hidden', 'true');
+document.body.prepend(loadingBar);
+
+function setLoading(active) {
+  state.loadingCount = Math.max(0, state.loadingCount + (active ? 1 : -1));
+  const isBusy = state.loadingCount > 0;
+  loadingBar.classList.toggle('active', isBusy);
+  if (isBusy) {
+    clearTimeout(setLoading.slowTimer);
+    setLoading.slowTimer = setTimeout(() => {
+      if (state.loadingCount > 0) {
+        state.slowLoading = true;
+        updateLoadingBanner();
+      }
+    }, 3000);
+  } else {
+    clearTimeout(setLoading.slowTimer);
+    state.slowLoading = false;
+    updateLoadingBanner();
+  }
+}
+
+function updateLoadingBanner() {
+  const banner = document.querySelector('#loading-banner');
+  if (!banner) return;
+  const active = state.loadingCount > 0;
+  banner.classList.toggle('hidden', !active);
+  const text = banner.querySelector('span:last-child');
+  if (text && active) {
+    text.textContent = state.slowLoading
+      ? 'Waking up server or processing request—please wait a moment...'
+      : 'Loading data...';
+  }
+}
+
+function loadingBannerMarkup() {
+  const active = state.loadingCount > 0;
+  const message = state.slowLoading
+    ? 'Waking up server or processing request—please wait a moment...'
+    : 'Loading data...';
+  return `<div class="loading-banner ${active ? '' : 'hidden'}" id="loading-banner" role="status" aria-live="polite"><span class="spinner" aria-hidden="true"></span><span>${escapeHtml(message)}</span></div>`;
+}
 
 function escapeHtml(value = '') {
   return String(value).replace(/[&<>"']/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]);
@@ -61,11 +120,16 @@ function showToast(message, isError = false) {
 }
 
 async function api(url, options = {}) {
-  const headers = { ...(options.body ? { 'Content-Type': 'application/json' } : {}), ...(options.method && options.method !== 'GET' ? { 'X-CSRF-Token': state.csrfToken || '' } : {}), ...options.headers };
-  const response = await fetch(url, { ...options, headers, credentials: 'same-origin' });
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.error || 'The request could not be completed.');
-  return data;
+  setLoading(true);
+  try {
+    const headers = { ...(options.body ? { 'Content-Type': 'application/json' } : {}), ...(options.method && options.method !== 'GET' ? { 'X-CSRF-Token': state.csrfToken || '' } : {}), ...options.headers };
+    const response = await fetch(url, { ...options, headers, credentials: 'same-origin' });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || 'The request could not be completed.');
+    return data;
+  } finally {
+    setLoading(false);
+  }
 }
 
 function brandMarkup() {
@@ -76,6 +140,7 @@ function renderLogin() {
   root.innerHTML = `<main class="login-page">
     <section class="login-art">${brandMarkup()}<div class="login-message"><p class="eyebrow">People &amp; service</p><h1>Every workday, accounted for.</h1><p>A clear, reliable record of attendance for teams serving the City of Johannesburg.</p></div><footer>City of Johannesburg employee register</footer></section>
     <section class="login-side"><div class="login-card"><p class="eyebrow">Secure staff access</p><h2>Sign in</h2>
+      ${loadingBannerMarkup()}
       <div class="login-tabs" role="tablist" aria-label="Choose account type">
         <button class="login-tab ${state.loginRole === 'employee' ? 'active' : ''}" type="button" role="tab" aria-selected="${state.loginRole === 'employee'}" data-login-role="employee"><span class="login-tab-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4 21v-2a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v2"/></svg></span><span><strong>Employee</strong><small>Staff sign in</small></span></button>
         <button class="login-tab ${state.loginRole === 'admin' ? 'active' : ''}" type="button" role="tab" aria-selected="${state.loginRole === 'admin'}" data-login-role="admin"><span class="login-tab-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-3.4 8-8 9-4.6-1-8-4-8-9V6l8-3Z"/><path d="M9 12l2 2 4-5"/></svg></span><span><strong>Administrator</strong><small>Management sign in</small></span></button>
@@ -104,8 +169,10 @@ function renderLogin() {
 
 async function login(event) {
   event.preventDefault();
-  const button = event.currentTarget.querySelector('button');
+  const button = event.currentTarget.querySelector('button[type="submit"]');
+  const originalText = button.textContent;
   button.disabled = true;
+  button.textContent = 'Signing in...';
   try {
     const form = new FormData(event.currentTarget);
     const result = await api('/api/login', { method: 'POST', body: JSON.stringify({ email: form.get('email'), password: form.get('password'), role: state.loginRole }) });
@@ -115,13 +182,14 @@ async function login(event) {
   } catch (error) {
     showToast(error.message, true);
     button.disabled = false;
+    button.textContent = originalText;
   }
 }
 
 function navigation() {
   const isAdmin = state.user.role === 'admin';
   const currentLabel = isAdmin ? 'Attendance' : 'Today';
-  const currentIcon = isAdmin ? icons.grid : icons.grid;
+  const currentIcon = icons.grid;
   const secondary = isAdmin
     ? [['employees', icons.people, 'Employees']]
     : [['reports', icons.calendar, 'My register']];
@@ -134,7 +202,7 @@ function navigation() {
 }
 
 function shell(content) {
-  root.innerHTML = `<div class="shell"><header class="topbar">${brandMarkup()}<div class="topbar-side"><div class="user-chip"><div class="avatar">${escapeHtml(initials(state.user.name))}</div><div class="user-copy"><strong>${escapeHtml(state.user.name)}</strong><span>${state.user.role === 'admin' ? 'Administrator' : escapeHtml(state.user.employeeNumber)}</span></div></div><button class="icon-button" id="logout" title="Sign out" aria-label="Sign out">${icons.logout}</button></div></header><div class="layout">${navigation()}<main class="main-content">${content}</main></div></div>`;
+  root.innerHTML = `<div class="shell"><header class="topbar">${brandMarkup()}<div class="topbar-side"><div class="user-chip"><div class="avatar">${escapeHtml(initials(state.user.name))}</div><div class="user-copy"><strong>${escapeHtml(state.user.name)}</strong><span>${state.user.role === 'admin' ? 'Administrator' : escapeHtml(state.user.employeeNumber)}</span></div></div><button class="icon-button" id="logout" title="Sign out" aria-label="Sign out">${icons.logout}</button></div></header><div class="layout">${navigation()}<main class="main-content">${loadingBannerMarkup()}${content}</main></div></div>`;
   document.querySelector('#logout').addEventListener('click', logout);
   document.querySelectorAll('[data-view]').forEach((button) => button.addEventListener('click', () => changeView(button.dataset.view)));
 }
@@ -163,7 +231,6 @@ function timelineRow(label, value, complete, icon) {
 
 function attendanceActions(record, weekend) {
   const closed = weekend || record.status === 'absent' || Boolean(record.clock_out);
-  const targetReached = currentWorkedMinutes(record) >= 480;
   if (record.status === 'absent') return '<p class="notice">Absence recorded for today. This register entry cannot be changed.</p>';
   if (record.clock_out) return '<p class="notice">Departure recorded. Today’s register is complete.</p>';
   if (!record.clock_in) return `<div class="action-area">${actionButton('Record arrival', 'clock_in', icons.arrival, closed)}<button class="button secondary" data-action="absence" ${closed ? 'disabled' : ''}>Record absence</button></div>`;
@@ -260,12 +327,18 @@ function openAbsenceModal(triggerButton) {
 
 async function performAction(action, button) {
   if (action === 'absence') { openAbsenceModal(button); return; }
+  const originalHtml = button.innerHTML;
   button.disabled = true;
+  button.textContent = 'Saving...';
   try {
     await api('/api/attendance/action', { method: 'POST', body: JSON.stringify({ action }) });
     await renderApp();
     showToast(actionMessage(action));
-  } catch (error) { showToast(error.message, true); button.disabled = false; }
+  } catch (error) {
+    showToast(error.message, true);
+    button.disabled = false;
+    button.innerHTML = originalHtml;
+  }
 }
 
 function actionMessage(action) {
@@ -279,7 +352,6 @@ async function loadReport() {
 
 function reportMarkup(isAdmin) {
   const rows = state.report?.records || [];
-  const reportPeriodLabel = state.reportPeriod === 'week' ? 'weekly' : 'monthly';
   const headings = isAdmin
     ? '<th>Employee</th><th>Date</th><th>Status</th><th>Arrival</th><th>Lunch</th><th>Departure</th><th>Worked</th><th>Outstanding</th>'
     : '<th>Date</th><th>Status</th><th>Arrival</th><th>Lunch</th><th>Departure</th><th>Worked</th><th>Outstanding</th>';
@@ -331,12 +403,14 @@ async function refreshCurrentView() {
 }
 
 async function loadEmployees() {
-  const [employeeResult, departmentResult] = await Promise.all([
+  const [employeeResult, departmentResult, adminResult] = await Promise.all([
     api('/api/admin/employees'),
-    api('/api/admin/departments')
+    api('/api/admin/departments'),
+    api('/api/admin/admins').catch(() => ({ admins: [] }))
   ]);
   state.employees = employeeResult.employees;
   state.departments = departmentResult.departments;
+  state.admins = adminResult.admins || [];
 }
 
 function renderAdmin() {
@@ -344,18 +418,24 @@ function renderAdmin() {
     const isActive = Number(employee.active) === 1;
     return `<tr><td><strong>${escapeHtml(employee.name)}</strong></td><td>${escapeHtml(employee.employeeNumber)}</td><td>${escapeHtml(employee.department || 'Not assigned')}</td><td>${escapeHtml(employee.position || 'Junior')}</td><td>${escapeHtml(employee.email)}</td><td><span class="status-tag ${isActive ? '' : 'absent'}">${isActive ? 'Active' : 'Deactivated'}</span></td><td><button class="button ${isActive ? 'danger' : 'secondary'} small-button" type="button" data-toggle-employee="${employee.id}" data-active="${isActive ? '1' : '0'}">${isActive ? 'Deactivate' : 'Reactivate'}</button></td></tr>`;
   }).join('') : '<tr><td colspan="7" class="empty-state">No employees have been added yet.</td></tr>';
+  const adminRows = state.admins.length ? state.admins.map((admin) => {
+    const isActive = Number(admin.active) === 1;
+    return `<tr><td><strong>${escapeHtml(admin.name)}</strong></td><td>${escapeHtml(admin.employeeNumber)}</td><td>${escapeHtml(admin.department || 'Not assigned')}</td><td>${escapeHtml(admin.position || 'Director')}</td><td>${escapeHtml(admin.email)}</td><td><span class="status-tag ${isActive ? '' : 'absent'}">${isActive ? 'Active' : 'Inactive'}</span></td></tr>`;
+  }).join('') : '<tr><td colspan="6" class="empty-state">No backup administrators listed yet.</td></tr>';
   const departmentOptions = state.departments.map((department) => `<option value="${department.id}">${escapeHtml(department.name)}</option>`).join('');
   const departmentRows = state.departments.length ? state.departments.map((department) => `<tr><td><div class="department-row"><strong>${escapeHtml(department.name)}</strong>${department.name.toLowerCase() === 'property branch' ? '<span class="quiet">Default branch</span>' : `<button class="button danger small-button" type="button" data-delete-department="${department.id}">Delete</button>`}</div></td></tr>`).join('') : '<tr><td class="empty-state">No departments have been added.</td></tr>';
-  shell(`<div class="page-heading"><div><p class="eyebrow">Administrator workspace</p><h1>Organisation register</h1><p class="subheading">Manage departments and employee accounts.</p></div><span class="date-stamp">${state.employees.length} employee${state.employees.length === 1 ? '' : 's'}</span></div>
+  shell(`<div class="page-heading"><div><p class="eyebrow">Administrator workspace</p><h1>Organisation register</h1><p class="subheading">Manage departments, employee accounts, and backup administrators.</p></div><span class="date-stamp">${state.employees.length} employee${state.employees.length === 1 ? '' : 's'} &bull; ${state.admins.length} admin${state.admins.length === 1 ? '' : 's'}</span></div>
     <div class="admin-section">
       <section class="panel admin-panel"><div class="panel-title"><h2>Create department</h2><span class="quiet">Organisation category</span></div><form class="form-grid" id="department-form"><div class="field"><label for="department-name">Department name</label><input id="department-name" name="name" required maxlength="120" placeholder="e.g. Property Branch"></div><button class="button" type="submit">Create department</button></form><div class="table-wrap department-list"><table><thead><tr><th>Departments</th></tr></thead><tbody>${departmentRows}</tbody></table></div></section>
       <section class="panel admin-panel"><div class="panel-title"><h2>Register an employee</h2><span class="quiet">New account</span></div><form class="form-grid" id="employee-form"><div class="field"><label for="employee-name">Full name</label><input id="employee-name" name="name" autocomplete="name" required maxlength="120"></div><div class="field"><label for="employee-number">Employee number</label><input id="employee-number" name="employeeNumber" required maxlength="40"></div><div class="field"><label for="employee-email">Email address</label><input id="employee-email" name="email" type="email" autocomplete="email" required maxlength="254"></div><div class="field"><label for="employee-department">Department</label><select id="employee-department" name="departmentId" required ${departmentOptions ? '' : 'disabled'}>${departmentOptions}</select></div><div class="field"><label for="employee-position">Position</label><select id="employee-position" name="position" required><option value="Deputy Director">Deputy Director (DD)</option><option value="Assistant Director">Assistant Director</option><option value="Manager">Manager</option><option value="Senior">Senior</option><option value="Junior">Junior</option><option value="Intern">Intern</option></select></div><div class="field"><label for="employee-password">Temporary password</label><div class="password-input"><input id="employee-password" name="password" type="password" minlength="12" autocomplete="new-password" required><button class="password-toggle" type="button" id="toggle-password" aria-label="Show temporary password">Show</button></div><span class="quiet">At least 12 characters. Share it securely.</span></div><button class="button" type="submit">Create employee account</button></form></section>
     </div>
+    <section class="panel admin-panel employees-panel"><div class="panel-title"><h2>Register backup / second-hand administrator</h2><span class="quiet">Admin role only</span></div><p class="notice">Register a trusted second-hand administrator who can sign in under the Administrator tab when you are absent.</p><form class="form-grid" id="backup-admin-form" style="margin-top:14px;"><div class="field"><label for="admin-name">Full name</label><input id="admin-name" name="name" required maxlength="120" placeholder="Trusted backup admin name"></div><div class="field"><label for="admin-number">Admin number</label><input id="admin-number" name="employeeNumber" required maxlength="40" placeholder="e.g. ADMIN-002"></div><div class="field"><label for="admin-email">Email address</label><input id="admin-email" name="email" type="email" required maxlength="254"></div><div class="field"><label for="admin-department">Department</label><select id="admin-department" name="departmentId" required ${departmentOptions ? '' : 'disabled'}>${departmentOptions}</select></div><div class="field"><label for="admin-position">Position</label><select id="admin-position" name="position" required><option value="Deputy Director">Deputy Director</option><option value="Assistant Director">Assistant Director</option><option value="Manager">Manager</option><option value="Director">Director</option></select></div><div class="field"><label for="admin-password">Password (min 12 characters)</label><div class="password-input"><input id="admin-password" name="password" type="password" minlength="12" autocomplete="new-password" required><button class="password-toggle" type="button" id="toggle-admin-password" aria-label="Show admin password">Show</button></div></div><button class="button" type="submit">Add backup administrator</button></form><div class="table-wrap" style="margin-top:18px;"><table><thead><tr><th>Name</th><th>Admin no.</th><th>Department</th><th>Position</th><th>Email</th><th>Status</th></tr></thead><tbody>${adminRows}</tbody></table></div></section>
     <section class="panel admin-panel employees-panel"><div class="panel-title"><h2>Employees</h2><span class="quiet">Registered accounts</span></div><div class="table-wrap"><table><thead><tr><th>Name</th><th>Employee no.</th><th>Department</th><th>Position</th><th>Email</th><th>Status</th><th>Action</th></tr></thead><tbody>${employeeRows}</tbody></table></div></section>
     ${reportMarkup(true)}`);
   bindReportControls();
   document.querySelector('#department-form').addEventListener('submit', createDepartment);
   document.querySelector('#employee-form').addEventListener('submit', createEmployee);
+  document.querySelector('#backup-admin-form').addEventListener('submit', createBackupAdmin);
   document.querySelectorAll('[data-delete-department]').forEach((button) => button.addEventListener('click', () => deleteDepartment(button.dataset.deleteDepartment, button)));
   document.querySelectorAll('[data-toggle-employee]').forEach((button) => button.addEventListener('click', () => toggleEmployeeStatus(button.dataset.toggleEmployee, button)));
   const passwordInput = document.querySelector('#employee-password');
@@ -366,60 +446,92 @@ function renderAdmin() {
     passwordToggle.textContent = isHidden ? 'Hide' : 'Show';
     passwordToggle.setAttribute('aria-label', isHidden ? 'Hide temporary password' : 'Show temporary password');
   });
+  const adminPasswordInput = document.querySelector('#admin-password');
+  const adminPasswordToggle = document.querySelector('#toggle-admin-password');
+  if (adminPasswordInput && adminPasswordToggle) adminPasswordToggle.addEventListener('click', () => {
+    const isHidden = adminPasswordInput.type === 'password';
+    adminPasswordInput.type = isHidden ? 'text' : 'password';
+    adminPasswordToggle.textContent = isHidden ? 'Hide' : 'Show';
+    adminPasswordToggle.setAttribute('aria-label', isHidden ? 'Hide admin password' : 'Show admin password');
+  });
 }
 
 async function createDepartment(event) {
   event.preventDefault();
-  const button = event.currentTarget.querySelector('button');
+  const button = event.currentTarget.querySelector('button[type="submit"]');
+  const originalText = button.textContent;
   button.disabled = true;
+  button.textContent = 'Creating...';
   const values = Object.fromEntries(new FormData(event.currentTarget));
   try {
     await api('/api/admin/departments', { method: 'POST', body: JSON.stringify(values) });
     await loadEmployees();
     renderAdmin();
     showToast('Department created.');
-  } catch (error) { showToast(error.message, true); button.disabled = false; }
+  } catch (error) { showToast(error.message, true); button.disabled = false; button.textContent = originalText; }
 }
 
 async function createEmployee(event) {
   event.preventDefault();
-  const button = event.currentTarget.querySelector('button');
+  const button = event.currentTarget.querySelector('button[type="submit"]');
+  const originalText = button.textContent;
   button.disabled = true;
+  button.textContent = 'Creating...';
   const values = Object.fromEntries(new FormData(event.currentTarget));
   try {
     await api('/api/admin/employees', { method: 'POST', body: JSON.stringify(values) });
     await loadEmployees();
     renderAdmin();
     showToast('Employee account created. Share the temporary password securely.');
-  } catch (error) { showToast(error.message, true); button.disabled = false; }
+  } catch (error) { showToast(error.message, true); button.disabled = false; button.textContent = originalText; }
+}
+
+async function createBackupAdmin(event) {
+  event.preventDefault();
+  const button = event.currentTarget.querySelector('button[type="submit"]');
+  const originalText = button.textContent;
+  button.disabled = true;
+  button.textContent = 'Adding admin...';
+  const values = Object.fromEntries(new FormData(event.currentTarget));
+  try {
+    await api('/api/admin/admins', { method: 'POST', body: JSON.stringify(values) });
+    await loadEmployees();
+    renderAdmin();
+    showToast('Backup administrator account created.');
+  } catch (error) { showToast(error.message, true); button.disabled = false; button.textContent = originalText; }
 }
 
 async function deleteDepartment(departmentId, button) {
   if (!window.confirm('Delete this department? Employees must not be assigned to it.')) return;
+  const originalText = button.textContent;
   button.disabled = true;
+  button.textContent = 'Deleting...';
   try {
     await api(`/api/admin/departments/${departmentId}`, { method: 'DELETE' });
     await loadEmployees();
     renderAdmin();
     showToast('Department deleted.');
-  } catch (error) { showToast(error.message, true); button.disabled = false; }
+  } catch (error) { showToast(error.message, true); button.disabled = false; button.textContent = originalText; }
 }
 
 async function toggleEmployeeStatus(employeeId, button) {
   const isCurrentlyActive = button.dataset.active === '1';
   const action = isCurrentlyActive ? 'Deactivate' : 'Reactivate';
   if (!window.confirm(`${action} this employee account?${isCurrentlyActive ? ' Their sign-in and existing sessions will be blocked.' : ' They will be able to sign in again.'}`)) return;
+  const originalText = button.textContent;
   button.disabled = true;
+  button.textContent = isCurrentlyActive ? 'Deactivating...' : 'Reactivating...';
   try {
     await api(`/api/admin/employees/${employeeId}/status`, { method: 'PATCH', body: JSON.stringify({ active: !isCurrentlyActive }) });
     await loadEmployees();
     renderAdmin();
     showToast(isCurrentlyActive ? 'Employee account deactivated. Their records were preserved.' : 'Employee account reactivated.');
-  } catch (error) { showToast(error.message, true); button.disabled = false; }
+  } catch (error) { showToast(error.message, true); button.disabled = false; button.textContent = originalText; }
 }
 
 async function logout() {
   try { await api('/api/logout', { method: 'POST' }); } catch {}
+  clearInterval(renderEmployee.progressTimer);
   state.user = null;
   state.csrfToken = null;
   renderLogin();
@@ -432,6 +544,7 @@ async function changeView(view) {
 }
 
 async function initialize() {
+  root.innerHTML = `<div class="loading"><span class="spinner" aria-hidden="true"></span><span>Loading employee register...</span></div>`;
   try {
     const session = await api('/api/session');
     state.user = session.user;
@@ -472,10 +585,12 @@ function openPasswordResetModal() {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     const submit = event.currentTarget.querySelector('[type="submit"]');
+    const originalText = submit.textContent;
     submit.disabled = true;
+    submit.textContent = 'Updating...';
     try {
       await api('/api/password/reset', { method: 'POST', body: JSON.stringify({ email: form.get('email'), password: form.get('password') }) });
       close(); showToast('Password updated. You can now sign in.');
-    } catch (error) { showToast(error.message, true); submit.disabled = false; }
+    } catch (error) { showToast(error.message, true); submit.disabled = false; submit.textContent = originalText; }
   });
 }
