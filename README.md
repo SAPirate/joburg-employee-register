@@ -11,14 +11,6 @@ A responsive, role-based employee attendance register. Administrators create emp
 - An absence is a full-day entry with a required reason and contributes 0 worked hours. It cannot be combined with a clock-in.
 - Entries are immutable through the employee interface once the day's action is recorded. Corrections should be handled through an approved administrative process before operational use.
 
-## Run locally
-
-Requirements: Node.js 20 or newer and npm.
-
-```powershell
-npm install
-npm start
-```
 
 For local development, the database initializes a demo administrator. Open `http://localhost:3000` and use the local credentials already configured for this project. The administrator then creates employee accounts. Set `DATABASE_PATH` to choose another SQLite file; the default is `data/attendance.sqlite`.
 
@@ -32,6 +24,3 @@ Create a separate **private** GitHub repository for this school project, push th
 
 Self-service password reset is disabled in production until email ownership verification is configured. This avoids allowing someone who merely knows an employee's email address to take over that account. Until a verified email reset provider is added, employees who forget a production password must contact the administrator.
 
-## Before operational use
-
-This is an initial implementation, not a certified City of Johannesburg system. Confirm the City's working-time, break, absence, correction, retention, privacy, and records-management policies before using it for payroll or disciplinary decisions. Use HTTPS, restrict administrator access, arrange encrypted database backups, and have the appropriate IT/security team review the deployment and access controls.
