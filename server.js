@@ -320,6 +320,47 @@ app.patch('/api/admin/employees/:id/status', requireAuth, requireRole('admin'), 
   return response.json({ employee: { id: employeeId, name: employee.full_name, active: active ? 1 : 0 } });
 });
 
+app.get('/api/admin/admins', requireAuth, requireRole('admin'), (request, response) => {
+  const admins = db.prepare(`SELECT employees.id, employees.full_name AS name,
+    employees.employee_number AS employeeNumber, employees.email, employees.position,
+    employees.active, employees.created_at AS createdAt, departments.name AS department
+    FROM employees LEFT JOIN departments ON departments.id = employees.department_id
+    WHERE employees.role = 'admin' ORDER BY employees.full_name`).all();
+  return response.json({ admins });
+});
+
+app.post('/api/admin/admins', requireAuth, requireRole('admin'), requireCsrf, (request, response) => {
+  const name = inputString(request.body?.name, 120);
+  const employeeNumber = inputString(request.body?.employeeNumber, 40);
+  const email = inputString(request.body?.email, 254).toLowerCase();
+  const password = typeof request.body?.password === 'string' ? request.body.password : '';
+  const position = inputString(request.body?.position, 60) || 'Director';
+  const defaultDept = db.prepare('SELECT id FROM departments ORDER BY id ASC LIMIT 1').get();
+  const departmentId = Number.isInteger(Number(request.body?.departmentId))
+    ? Number(request.body.departmentId)
+    : defaultDept?.id;
+
+  if (!name || !employeeNumber || !/^\S+@\S+\.\S+$/.test(email) || password.length < 12 || !departmentId) {
+    return response.status(400).json({ error: 'Enter full name, admin number, valid email, and a password of at least 12 characters.' });
+  }
+
+  try {
+    const result = db.prepare(`INSERT INTO employees
+      (full_name, employee_number, email, password_hash, role, department_id, position, created_at)
+      VALUES (?, ?, ?, ?, 'admin', ?, ?, ?)`).run(
+      name, employeeNumber, email, bcrypt.hashSync(password, 12), departmentId, position, new Date().toISOString()
+    );
+    return response.status(201).json({
+      admin: { id: result.lastInsertRowid, name, employeeNumber, email, role: 'admin', position, active: 1 }
+    });
+  } catch (error) {
+    if (error.code === 'SQLITE_CONSTRAINT_UNIQUE') {
+      return response.status(409).json({ error: 'That employee/admin number or email is already registered.' });
+    }
+    throw error;
+  }
+});
+
 app.get('/api/health', (request, response) => response.json({ status: 'ok' }));
 
 app.use((request, response, next) => {
