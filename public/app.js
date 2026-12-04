@@ -243,12 +243,12 @@ function attendanceActions(record, weekend) {
 
 function renderEmployee() {
   const record = state.attendance;
-  const weekend = ['Saturday', 'Sunday'].includes(new Intl.DateTimeFormat('en-ZA', { timeZone: 'Africa/Johannesburg', weekday: 'long' }).format(new Date(`${state.today}T12:00:00+02:00`)));
+  const weekend = new Intl.DateTimeFormat('en-ZA', { timeZone: 'Africa/Johannesburg', weekday: 'long' }).format(new Date(`${state.today}T12:00:00+02:00`)) === 'Sunday';
   const date = new Intl.DateTimeFormat('en-ZA', { timeZone: 'Africa/Johannesburg', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(`${state.today}T12:00:00+02:00`));
   const worked = currentWorkedMinutes(record);
   const percent = Math.min(100, Math.round(worked / 480 * 100));
   const status = record.status === 'absent' ? '<span class="pill absent">Absent</span>' : record.clock_out ? '<span class="pill">Complete</span>' : record.clock_in ? '<span class="pill live">On duty</span>' : '<span class="pill">Not started</span>';
-  const banner = weekend ? '<div class="weekend-banner">Weekend register is view-only. Attendance actions are closed on Saturdays and Sundays.</div>' : '';
+  const banner = weekend ? '<div class="weekend-banner">Sunday register is view-only. Attendance actions are closed on Sundays.</div>' : '';
   const outstandingMinutes = Math.max(0, 480 - worked);
   const outstandingMarkup = !weekend && outstandingMinutes > 0
     ? `<div class="daily-shortfall"><strong>${duration(outstandingMinutes)}</strong> still outstanding today</div>`
