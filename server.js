@@ -76,7 +76,7 @@ function publicUser(user) {
 
 function ensureWeekday(request, response) {
   if (isWeekendDate(dateKeyInJoburg())) {
-    response.status(403).json({ error: 'Attendance actions are closed on Saturdays and Sundays. You can still view your reports.' });
+    response.status(403).json({ error: 'Attendance actions are closed on Sundays in case of overtimes. You can still view your reports.' });
     return false;
   }
   return true;
